@@ -75,11 +75,23 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(userProfiles, userProfiles.avatar);
           }
         },
-        // При открытии базы: если продуктов нет, загружаем стартовый набор
+        // При открытии базы: добавляем недостающие позиции каталога
         beforeOpen: (details) async {
-          final existing = await (select(products)..limit(1)).get();
-          if (existing.isEmpty) {
-            await batch((b) => b.insertAll(products, seedProducts()));
+          // Дополняем каталог, не удаляя продукты и не меняя их ID.
+          final existing = await select(products).get();
+          final names = existing.where((p) => !p.isCustom)
+              .map((p) => (p.category, p.name)).toSet();
+          final ids = existing.map((p) => p.id).toSet();
+          final missing = seedProducts().where((p) {
+            final key = (p.category.value, p.name.value);
+            if (names.contains(key)) return false;
+            if (p.id.present && ids.contains(p.id.value)) {
+              throw StateError('Seed product ID collision: ${p.id.value}');
+            }
+            return true;
+          }).toList();
+          if (missing.isNotEmpty) {
+            await batch((b) => b.insertAll(products, missing));
           }
         },
       );
